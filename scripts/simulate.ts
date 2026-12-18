@@ -3,7 +3,7 @@
 import { createGame, reducer } from '../src/game/engine';
 import { HAND_CARDS } from '../src/game/cards';
 import { TILES, eligible, optionAllowed } from '../src/game/board';
-import { CAREER_CARDS, ELECTIVES, JUPAS_PROGRAMS, careerEligible, jupasEligible } from '../src/game/careers';
+import { CAREER_CARDS, ELECTIVES, JUPAS_PROGRAMS, careerEligible, jupasEligible, subDegreeEligible } from '../src/game/careers';
 import { score } from '../src/game/scoring';
 import { Rng } from '../src/game/rng';
 import { Action, GameMode, GameState, Route, SubjectKey } from '../src/game/types';
@@ -21,7 +21,8 @@ function choose(s: GameState, rng: Rng, prefer: Route): Action {
   switch (s.phase) {
     case 'setup_electives': {
       const picks = rng.shuffle(ELECTIVES.map((e) => e.id));
-      return { type: 'PICK_ELECTIVES', electives: [picks[0], picks[1]] };
+      const lifeGoal = p.goalOptions ? rng.pick(p.goalOptions) : p.lifeGoal;
+      return { type: 'PICK_ELECTIVES', electives: [picks[0], picks[1]], lifeGoal };
     }
     case 'handoff':
       return { type: 'READY' };
@@ -73,8 +74,16 @@ function choose(s: GameState, rng: Rng, prefer: Route): Action {
       return { type: 'SUBMIT_JUPAS', choices: [] };
     }
     case 'dse_choose': {
-      const fallback: Route = prefer === 'uni' ? 'assoc' : prefer;
-      return { type: 'PICK_FALLBACK_ROUTE', route: fallback };
+      const canSub = subDegreeEligible(p);
+      if (prefer === 'assoc' && !canSub) {
+        return { type: 'PICK_FALLBACK_ROUTE', route: 'vtc', subLabel: 'VTC 職專' };
+      }
+      if (prefer === 'uni') {
+        return canSub
+          ? { type: 'PICK_FALLBACK_ROUTE', route: 'assoc', subLabel: '副學位' }
+          : { type: 'PICK_FALLBACK_ROUTE', route: 'vtc', subLabel: 'VTC 職專' };
+      }
+      return { type: 'PICK_FALLBACK_ROUTE', route: prefer };
     }
     case 'career_market': {
       const open = CAREER_CARDS.filter((c) => s.careerMarketPool.includes(c.id) && careerEligible(p, c));

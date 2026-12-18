@@ -4,13 +4,15 @@ import { EVENT_CARDS, HAND_CARDS, HAND_LIMIT, HAND_POOL } from './cards';
 import { LANE_START, ROUTE_INFO, START_TILE, STOP_KINDS, TILES, eligible, optionAllowed, stepFrom } from './board';
 import {
   CAREER_CARDS,
+  EASY_GOALS,
   ELECTIVE_MAP,
+  HARD_GOALS,
   JUPAS_PROGRAMS,
   LIFE_GOALS,
-  LIFE_GOAL_POOL,
   best5Score,
   careerEligible,
   jupasEligible,
+  subDegreeEligible,
 } from './careers';
 import { BADGES, finalBadges } from './scoring';
 import { Rng } from './rng';
@@ -43,42 +45,85 @@ function syncStudyFromSubjects(p: Player) {
   p.study = clamp10(Math.round((sum - 3) / 2.6));
 }
 
-// ───────── 建立新遊戲 ─────────
+// ───────── 建立新遊戲（設限隨機開局屬性 + 2選1人生目標） ─────────
+function rollConstrainedStart(rng: Rng): {
+  money: number;
+  mental: number;
+  exp: number;
+  subjects: SubjectScores;
+  originLabel: string;
+} {
+  // 科目總點數固定為 8（5科由基礎 1 分起跳，餘下 3 點隨機分配到不同科目，無人一開始就全科 2 級！）
+  const subArr = [1, 1, 1, 1, 1];
+  for (let k = 0; k < 3; k++) {
+    const candidates = subArr.map((v, idx) => (v < 2 ? idx : -1)).filter((x) => x >= 0);
+    const pickIdx = rng.pick(candidates);
+    subArr[pickIdx] += 1;
+  }
+  const subjects: SubjectScores = {
+    chi: subArr[0],
+    eng: subArr[1],
+    math: subArr[2],
+    e1: subArr[3],
+    e2: subArr[4],
+  };
+
+  // 資源預算固定分配（確保總強度相近但各有長短處）
+  const profiles = [
+    { money: 4000, mental: 5, exp: 2, originLabel: '資源充裕型（存款較多、心態一般）' },
+    { money: 1500, mental: 7, exp: 3, originLabel: '樂觀實幹型（精神抗壓高、存款較少）' },
+    { money: 2000, mental: 5, exp: 4, originLabel: '社交活躍型（人脈經歷強、靠後天追分）' },
+    { money: 3000, mental: 6, exp: 2, originLabel: '穩健均衡型（各項發展平穩）' },
+  ];
+  const prof = rng.pick(profiles);
+  // 輕微隨機微調 ±$500 / ±1 Mental（守住總和平衡）
+  const shift = rng.int(0, 1);
+  const money = prof.money + (shift === 0 ? 500 : -500);
+  const mental = clamp10(prof.mental + (shift === 0 ? -1 : 1));
+  return { money, mental, exp: prof.exp, subjects, originLabel: prof.originLabel };
+}
+
 export function createGame(
   inputs: { name: string; avatar: AvatarColor }[],
   mode: GameMode,
   seed: number
 ): GameState {
   const rng = new Rng(seed);
-  const goalDeck = rng.shuffle(LIFE_GOAL_POOL);
   const stageRounds =
     mode === 'short'
       ? { schoolEnd: 3, tertiaryEnd: 5, careerEnd: 8 }
       : { schoolEnd: 6, tertiaryEnd: 9, careerEnd: 13 };
 
   const players: Player[] = inputs.map((p, i) => {
-    const subjects: SubjectScores = { chi: 2, eng: 2, math: 2, e1: 2, e2: 2 };
-    const lifeGoal = goalDeck[i % goalDeck.length];
-    return {
+    const start = rollConstrainedStart(rng);
+    const goalPair: [typeof EASY_GOALS[number], typeof HARD_GOALS[number]] = [
+      rng.pick(EASY_GOALS),
+      rng.pick(HARD_GOALS),
+    ];
+    const pl: Player = {
       id: `p${i}`,
       name: p.name.trim() || `玩家 ${i + 1}`,
       avatar: p.avatar,
       tileId: START_TILE,
-      money: INITIAL.money,
+      money: start.money,
       debt: 0,
-      study: INITIAL.study,
-      mental: INITIAL.mental,
-      exp: INITIAL.exp,
+      study: 2,
+      mental: start.mental,
+      exp: start.exp,
       salary: INITIAL.salary,
-      lifeGoal,
+      lifeGoal: goalPair[0],
+      goalOptions: goalPair,
+      originLabel: start.originLabel,
       electives: null,
-      subjects,
+      subjects: start.subjects,
       hand: [],
       badges: [],
       skipTurns: 0,
       finished: false,
-      history: [`中三開學（目標：${LIFE_GOALS[lifeGoal].title}）`],
+      history: [`中三開學（${start.originLabel}）`],
     };
+    syncStudyFromSubjects(pl);
+    return pl;
   });
 
   const seats: Record<string, number> = {};
@@ -126,6 +171,7 @@ function clone(s: GameState): GameState {
       subjects: { ...p.subjects },
       dseResults: p.dseResults ? { ...p.dseResults } : undefined,
       electives: p.electives ? [...p.electives] as [typeof p.electives[0], typeof p.electives[1]] : null,
+      goalOptions: p.goalOptions ? [...p.goalOptions] as [typeof p.goalOptions[0], typeof p.goalOptions[1]] : undefined,
       hand: [...p.hand],
       badges: [...p.badges],
       history: [...p.history],
@@ -440,9 +486,18 @@ function resolveTile(s: GameState, tile: Tile, carried: string[]) {
     case 'finish': {
       p.finished = true;
       p.finishOrder = s.players.filter((x) => x.finished).length;
-      p.history.push('到達終點');
-      log(s, `${p.name} 第 ${p.finishOrder} 位到達終點！`);
-      lines.push(`你是第 ${p.finishOrder} 位到達終點的玩家`, '等待結算！');
+      if (p.finishOrder === 1) {
+        p.money += 6000;
+        s.firstFinishRound = s.round;
+        s.fx = { type: 'pay', nonce: ++s.nonce };
+        p.history.push('第 1 名到達終點（+$6,000）');
+        log(s, `🏆 ${p.name} 第 1 位衝線！獲搶先獎金 +$6,000，其餘玩家還有最多 2 輪衝向終點！`);
+        lines.push('🏃 搶先衝線獎金 +$6,000！', '其餘玩家最多還有 2 輪時間衝向終點！');
+      } else {
+        p.history.push(`第 ${p.finishOrder} 名到達終點`);
+        log(s, `🏁 ${p.name} 第 ${p.finishOrder} 位到達終點！`);
+        lines.push(`你是第 ${p.finishOrder} 位到達終點的玩家`, '等待其餘玩家完成！');
+      }
       setReveal(s, { kind: 'finish', title: '到達終點', body: tile.desc, lines });
       return;
     }
@@ -484,8 +539,8 @@ function nextTurn(s: GameState) {
       });
     }
 
-    // 檢查總輪數上限 -> 強制全員結算（控制 60 分鐘時長）
-    if (wrappedRound && s.round > s.stageRounds.careerEnd) {
+    // 方案 A：第一位衝線後，其餘玩家最多再行 2 輪即進入總結算（不再強行截斷）
+    if (wrappedRound && s.firstFinishRound !== undefined && s.round > s.firstFinishRound + 2) {
       finishGame(s);
       return;
     }
@@ -545,9 +600,12 @@ export function reducer(state: GameState, action: Action): GameState {
       if (s.phase !== 'setup_electives') return state;
       const [e1, e2] = action.electives;
       if (e1 === e2) return state;
+      if (action.lifeGoal && (!p.goalOptions || p.goalOptions.includes(action.lifeGoal))) {
+        p.lifeGoal = action.lifeGoal;
+      }
       p.electives = [e1, e2];
-      p.history.push(`中三選科：${ELECTIVE_MAP[e1].short} + ${ELECTIVE_MAP[e2].short}`);
-      log(s, `${p.name} 選修了 ${ELECTIVE_MAP[e1].short} 及 ${ELECTIVE_MAP[e2].short}`);
+      p.history.push(`人生目標：${LIFE_GOALS[p.lifeGoal].title}｜中三選科：${ELECTIVE_MAP[e1].short} + ${ELECTIVE_MAP[e2].short}`);
+      log(s, `${p.name} 選定目標【${LIFE_GOALS[p.lifeGoal].title}】及選修科 ${ELECTIVE_MAP[e1].short}、${ELECTIVE_MAP[e2].short}`);
       if (s.current < s.players.length - 1) {
         s.current += 1;
       } else {
@@ -848,6 +906,9 @@ export function reducer(state: GameState, action: Action): GameState {
       if (s.phase !== 'dse_choose') return state;
       const route = action.route;
       if (route === 'uni') return state; // 未獲 JUPAS 不可直接揀大學
+      if (route === 'assoc' && action.subLabel?.includes('副學') && !subDegreeEligible(p)) {
+        return state; // 未達 5 科 2 級 (222A2) 不可直入副學位
+      }
       const info = ROUTE_INFO[route];
       applyDelta(p, info.entry);
       p.route = route;

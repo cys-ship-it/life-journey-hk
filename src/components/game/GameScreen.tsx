@@ -19,6 +19,7 @@ import {
   careerEligible,
   gradeLabel,
   jupasEligible,
+  subDegreeEligible,
 } from '@/game/careers';
 import { HAND_CARDS, HAND_LIMIT } from '@/game/cards';
 import { BADGES, isGoalAchieved } from '@/game/scoring';
@@ -27,6 +28,7 @@ import {
   ElectiveId,
   GameState,
   HandCardId,
+  LifeGoalId,
   Player,
   SubjectKey,
   Tile,
@@ -177,7 +179,9 @@ export function GameScreen({ initial, settings, onSettings, onExit }: Props) {
           })}
         </div>
         <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
-          第 {game.round} / {game.stageRounds.careerEnd} 輪
+          {game.firstFinishRound !== undefined
+            ? `🏁 衝線倒數（第 ${game.round} 輪）`
+            : `第 ${game.round} 輪`}
         </span>
         <button aria-label="設定" onClick={() => setShowSettings(true)} className="cursor-pointer rounded-xl p-2 text-slate-500 hover:bg-slate-100">
           <SettingsIcon className="h-5 w-5" />
@@ -331,7 +335,7 @@ export function GameScreen({ initial, settings, onSettings, onExit }: Props) {
           <Overlay key={`el-${p.id}`} solid>
             <SetupElectivesModal
               player={p}
-              onConfirm={(electives) => dispatch({ type: 'PICK_ELECTIVES', electives })}
+              onConfirm={(electives, lifeGoal) => dispatch({ type: 'PICK_ELECTIVES', electives, lifeGoal })}
             />
           </Overlay>
         )}
@@ -614,16 +618,17 @@ export function GameScreen({ initial, settings, onSettings, onExit }: Props) {
   );
 }
 
-// ───────── 開局中三選科（揀 2 科） ─────────
+// ───────── 開局看先天屬性 → 人生目標 2 選 1 → 中三選科 ─────────
 function SetupElectivesModal({
   player,
   onConfirm,
 }: {
   player: Player;
-  onConfirm: (electives: [ElectiveId, ElectiveId]) => void;
+  onConfirm: (electives: [ElectiveId, ElectiveId], lifeGoal: LifeGoalId) => void;
 }) {
+  const goalOptions = player.goalOptions ?? [player.lifeGoal, player.lifeGoal];
+  const [chosenGoal, setChosenGoal] = useState<LifeGoalId>(goalOptions[0]);
   const [picked, setPicked] = useState<ElectiveId[]>([]);
-  const goal = LIFE_GOALS[player.lifeGoal];
 
   const toggle = (id: ElectiveId) => {
     if (picked.includes(id)) {
@@ -634,55 +639,138 @@ function SetupElectivesModal({
   };
 
   return (
-    <div className={`${card} w-[620px] max-w-[95vw] p-6`}>
+    <div className={`${card} w-[680px] max-w-[96vw] max-h-[92dvh] overflow-y-auto p-6`}>
       <div className="flex items-center gap-3">
         <img src={AVATAR_SPRITE[player.avatar]} alt={player.name} className="h-14 w-14 object-contain" />
         <div>
-          <div className="text-xs font-semibold text-sky-600">開局步驟：中三選科</div>
-          <h2 className="text-2xl font-bold">{player.name}，請揀 2 科高中選修科</h2>
+          <div className="text-xs font-semibold text-sky-600">開局步驟：檢視先天屬性 → 選定人生目標 → 中三選科</div>
+          <h2 className="text-2xl font-bold">{player.name} 的起跑線與規劃</h2>
+          {player.originLabel && (
+            <div className="mt-0.5 text-xs font-semibold text-slate-500">先天類型：{player.originLabel}</div>
+          )}
         </div>
       </div>
 
-      <div className="mt-3 rounded-2xl border-2 border-amber-400 bg-gradient-to-r from-amber-50 to-yellow-50 px-4 py-3 shadow-xs">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-bold text-amber-700">🎯 你今局的人生目標（全程公開）</span>
-          <span className="rounded-full bg-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-900">達標 +{goal.bonusPoints} 分</span>
+      {/* 先天隨機屬性展示 */}
+      <div className="mt-3 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+        <div className="mb-1.5 text-xs font-bold text-slate-700">📊 你的先天初始屬性（各人不同，總量平衡）：</div>
+        <div className="grid grid-cols-4 gap-2 text-center text-xs">
+          <div className="rounded-xl bg-white py-1.5 shadow-2xs">
+            <div className="text-[10px] text-slate-400">起始存款</div>
+            <div className="font-bold text-amber-800">${player.money.toLocaleString('en-US')}</div>
+          </div>
+          <div className="rounded-xl bg-white py-1.5 shadow-2xs">
+            <div className="text-[10px] text-slate-400">Mental 精神</div>
+            <div className="font-bold text-emerald-700">{player.mental}/10</div>
+          </div>
+          <div className="rounded-xl bg-white py-1.5 shadow-2xs">
+            <div className="text-[10px] text-slate-400">Exp 人脈</div>
+            <div className="font-bold text-violet-700">{player.exp}/10</div>
+          </div>
+          <div className="rounded-xl bg-white py-1.5 shadow-2xs">
+            <div className="text-[10px] text-slate-400">基礎學業</div>
+            <div className="font-bold text-sky-700">Study {player.study}/10</div>
+          </div>
         </div>
-        <div className="mt-0.5 text-lg font-extrabold text-amber-950">
-          {goal.badge} {goal.title} — <span className="text-sm font-semibold text-amber-800">{goal.ruleText}</span>
-        </div>
-      </div>
-
-      <p className="mt-2 text-xs text-slate-500">選修科將直接決定你 JUPAS 可以報讀的大學科系及職場競爭力，選定後不能補讀。</p>
-
-      <div className="mt-4 grid grid-cols-2 gap-2.5">
-        {ELECTIVES.map((e) => {
-          const active = picked.includes(e.id);
-          return (
-            <button
-              key={e.id}
-              type="button"
-              onClick={() => toggle(e.id)}
-              className={`cursor-pointer rounded-2xl border-2 p-3 text-left transition ${
-                active ? 'border-slate-900 bg-sky-50' : 'border-slate-200 bg-white hover:border-slate-300'
+        <div className="mt-2 grid grid-cols-5 gap-1.5 text-center text-[11px]">
+          {(
+            [
+              ['中文', player.subjects.chi],
+              ['英文', player.subjects.eng],
+              ['數學', player.subjects.math],
+              ['選修1', player.subjects.e1],
+              ['選修2', player.subjects.e2],
+            ] as const
+          ).map(([lbl, val]) => (
+            <div
+              key={lbl}
+              className={`rounded-lg py-1 font-semibold ${
+                val < 2 ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-200' : 'bg-white text-slate-700'
               }`}
             >
-              <div className="flex items-center justify-between font-semibold text-slate-900">
-                <span>{e.name}</span>
-                {active && <Check className="h-4 w-4 text-sky-600" />}
-              </div>
-              <div className="mt-0.5 text-xs text-slate-500">{e.tag}</div>
-            </button>
-          );
-        })}
+              {lbl}：{gradeLabel(val)}
+            </div>
+          ))}
+        </div>
+        <div className="mt-1 text-[10px] text-rose-600">
+          ⚠️ 副學位（Asso/HD）須 5 科全達第 2 級；紅底科目目前僅得 1 級，需靠後天溫習追分！
+        </div>
+      </div>
+
+      {/* 步驟 1：人生目標 2 選 1（簡單 +10 vs 困難 +20） */}
+      <div className="mt-4">
+        <div className="mb-1.5 text-xs font-bold text-amber-800">
+          🎯 步驟 1：看清自己屬性後，揀「簡單 (+10分)」或「困難 (+20分)」人生目標（全程公開）：
+        </div>
+        <div className="grid grid-cols-2 gap-2.5">
+          {goalOptions.map((gid) => {
+            const g = LIFE_GOALS[gid];
+            const active = chosenGoal === gid;
+            const isHard = g.difficulty === 'hard';
+            return (
+              <button
+                key={gid}
+                type="button"
+                onClick={() => setChosenGoal(gid)}
+                className={`cursor-pointer rounded-2xl border-2 p-3 text-left transition ${
+                  active
+                    ? isHard
+                      ? 'border-rose-500 bg-gradient-to-r from-rose-50 to-amber-50 shadow-sm'
+                      : 'border-emerald-500 bg-gradient-to-r from-emerald-50 to-teal-50 shadow-sm'
+                    : 'border-slate-200 bg-white hover:border-amber-300'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 font-bold text-slate-900">
+                  <span>
+                    {g.badge} {g.title}
+                  </span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      isHard ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'
+                    }`}
+                  >
+                    {isHard ? `困難 +${g.bonusPoints}分` : `簡單 +${g.bonusPoints}分`}
+                  </span>
+                </div>
+                <div className="mt-1 text-[11px] text-slate-700">{g.ruleText}</div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 步驟 2：中三選 2 科 */}
+      <div className="mt-4">
+        <div className="mb-1.5 text-xs font-bold text-slate-700">📚 步驟 2：揀選 2 科中三選修科（影響 JUPAS 科系與職業門檻）：</div>
+        <div className="grid grid-cols-2 gap-2">
+          {ELECTIVES.map((e) => {
+            const active = picked.includes(e.id);
+            return (
+              <button
+                key={e.id}
+                type="button"
+                onClick={() => toggle(e.id)}
+                className={`cursor-pointer rounded-xl border-2 p-2.5 text-left transition ${
+                  active ? 'border-slate-900 bg-sky-50' : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center justify-between text-sm font-semibold text-slate-900">
+                  <span>{e.name}</span>
+                  {active && <Check className="h-4 w-4 text-sky-600" />}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500">{e.tag}</div>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <button
         disabled={picked.length !== 2}
-        onClick={() => onConfirm([picked[0], picked[1]])}
-        className={`${btnPrimary} mt-5`}
+        onClick={() => onConfirm([picked[0], picked[1]], chosenGoal)}
+        className={`${btnPrimary} mt-4`}
       >
-        確認選修科（{picked.length}/2）
+        確認人生目標與選修科（{picked.length}/2）
       </button>
     </div>
   );
@@ -976,6 +1064,11 @@ function DseFallbackModal({
   player: Player;
   onPick: (route: 'assoc' | 'vtc' | 'work', subLabel?: string) => void;
 }) {
+  const canSub = subDegreeEligible(player);
+  const s = player.dseResults ?? player.subjects;
+  const e1Label = player.electives ? ELECTIVE_MAP[player.electives[0]].short : '選1';
+  const e2Label = player.electives ? ELECTIVE_MAP[player.electives[1]].short : '選2';
+
   return (
     <div className={`${card} w-[620px] max-w-[95vw] max-h-[90dvh] overflow-y-auto p-6`}>
       <h2 className="text-xl font-bold text-slate-900">JUPAS 放榜結果公布</h2>
@@ -988,14 +1081,24 @@ function DseFallbackModal({
       )}
 
       <div className="mt-4">
-        <div className="text-sm font-bold text-slate-900">{player.name}，請揀選你的升學／就業跑道：</div>
+        <div className="text-sm font-bold text-slate-900">
+          {player.name}（成績：中{gradeLabel(s.chi)} 英{gradeLabel(s.eng)} 數{gradeLabel(s.math)} {e1Label}
+          {gradeLabel(s.e1)} {e2Label}
+          {gradeLabel(s.e2)}），請揀選升學／就業跑道：
+        </div>
         <div className="mt-2.5 grid grid-cols-2 gap-2.5">
           <button
+            disabled={!canSub}
             onClick={() => onPick('assoc', '副學士／高級文憑')}
-            className="cursor-pointer rounded-2xl bg-sky-50 p-3.5 text-left hover:bg-sky-100"
+            className="cursor-pointer rounded-2xl bg-sky-50 p-3.5 text-left hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <div className="font-semibold text-sky-900">副學位（Asso / HD）</div>
             <div className="mt-1 text-xs text-slate-600">{ROUTE_INFO.assoc.entryText}｜可「2+2」駁返大學</div>
+            {!canSub && (
+              <div className="mt-1 flex items-center gap-1 text-[11px] font-bold text-rose-600">
+                <Lock className="h-3 w-3" /> 須 5 科全達第 2 級 (222A2)
+              </div>
+            )}
           </button>
           <button
             onClick={() => onPick('vtc', 'VTC 職專／職學計劃')}

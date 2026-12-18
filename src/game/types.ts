@@ -31,7 +31,14 @@ export interface SubjectScores {
   e2: number;
 }
 
-export type LifeGoalId = 'wealth' | 'pro' | 'balance' | 'dream' | 'social';
+export type LifeGoalId =
+  | 'balance_easy'
+  | 'social_easy'
+  | 'steady_wealth'
+  | 'wealth'
+  | 'pro'
+  | 'dream'
+  | 'allround';
 
 export type BadgeId =
   | 'dse_star'
@@ -83,6 +90,8 @@ export interface Player {
   exp: number; // 人脈與經歷 (0–10)
   salary: number;
   lifeGoal: LifeGoalId;
+  goalOptions?: [LifeGoalId, LifeGoalId]; // 開局隨機抽出 2 個目標供玩家睇完屬性後 2 選 1
+  originLabel?: string; // 先天開局類型描述
   electives: [ElectiveId, ElectiveId] | null;
   subjects: SubjectScores;
   dseResults?: SubjectScores; // 放榜實際各科分數 (1..7)
@@ -221,6 +230,8 @@ export interface GameState {
   // 職業市場（20 張職業卡中的當期職缺）
   takenCareers: string[];
   careerMarketPool: string[];
+  // 職場結束與終點追蹤（方案 A）
+  firstFinishRound?: number;
   // 視覺回饋
   reveal?: Reveal;
   afterReveal?: Phase;
@@ -231,7 +242,7 @@ export interface GameState {
 }
 
 export type Action =
-  | { type: 'PICK_ELECTIVES'; electives: [ElectiveId, ElectiveId] }
+  | { type: 'PICK_ELECTIVES'; electives: [ElectiveId, ElectiveId]; lifeGoal?: LifeGoalId }
   | { type: 'READY' }
   | { type: 'ALLOC_TIME'; kind: 'study' | 'tutor' | 'parttime' | 'slp' | 'rest' | 'work_ot' | 'cef' | 'network'; subject?: SubjectKey }
   | { type: 'FINISH_ALLOC' }

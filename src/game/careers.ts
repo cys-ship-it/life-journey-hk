@@ -29,54 +29,77 @@ export function gradeLabel(n: number): string {
   return String(Math.max(1, n));
 }
 
-// ───────── 公開人生目標卡（5 張） ─────────
+// ───────── 人生目標卡（分為「簡單 +10 分」與「困難 +20 分」，開局 2 選 1） ─────────
 export interface LifeGoalDef {
   id: LifeGoalId;
   title: string;
+  difficulty: 'easy' | 'hard';
   badge: string;
   ruleText: string;
   bonusPoints: number;
 }
 
 export const LIFE_GOALS: Record<LifeGoalId, LifeGoalDef> = {
+  balance_easy: {
+    id: 'balance_easy',
+    title: '安穩生活',
+    difficulty: 'easy',
+    badge: '🌿',
+    ruleText: '終局 Mental ≥ 6 且淨資產 ≥ $15,000（簡單 +10 分）',
+    bonusPoints: 10,
+  },
+  social_easy: {
+    id: 'social_easy',
+    title: '熱心助人',
+    difficulty: 'easy',
+    badge: '❤️',
+    ruleText: '取得「社區服務」徽章或從事醫護／教育／社工／紀律部隊（簡單 +10 分）',
+    bonusPoints: 10,
+  },
+  steady_wealth: {
+    id: 'steady_wealth',
+    title: '小康儲蓄',
+    difficulty: 'easy',
+    badge: '💵',
+    ruleText: '終局淨資產達 $28,000 或以上（簡單 +10 分）',
+    bonusPoints: 10,
+  },
   wealth: {
     id: 'wealth',
     title: '財富自由',
+    difficulty: 'hard',
     badge: '💰',
-    ruleText: '終局淨資產達 $38,000 或以上，額外 +18 分',
-    bonusPoints: 18,
+    ruleText: '終局淨資產達 $50,000 或以上（困難 +20 分）',
+    bonusPoints: 20,
   },
   pro: {
     id: 'pro',
-    title: '專業資格達人',
+    title: '頂尖專業',
+    difficulty: 'hard',
     badge: '🏅',
-    ruleText: '持有 3 個或以上徽章且從事專業／技術職位，額外 +18 分',
-    bonusPoints: 18,
-  },
-  balance: {
-    id: 'balance',
-    title: '工作生活平衡',
-    badge: '🌿',
-    ruleText: '終局 Mental ≥ 7 且存款 − 學債 ≥ $15,000，額外 +18 分',
-    bonusPoints: 18,
+    ruleText: '持有 3 個或以上徽章、從事專業／技術職位且 Study ≥ 6（困難 +20 分）',
+    bonusPoints: 20,
   },
   dream: {
     id: 'dream',
-    title: '創意破局者',
+    title: '破局領袖',
+    difficulty: 'hard',
     badge: '🚀',
-    ruleText: '終局 Exp ≥ 7 或從事創意／自僱／創業職位，額外 +18 分',
-    bonusPoints: 18,
+    ruleText: '終局 Exp ≥ 7 且從事創意／創業職位（困難 +20 分）',
+    bonusPoints: 20,
   },
-  social: {
-    id: 'social',
-    title: '貢獻社會',
-    badge: '❤️',
-    ruleText: '取得「社區服務」徽章或從事醫護／教育／社工／紀律部隊，額外 +18 分',
-    bonusPoints: 18,
+  allround: {
+    id: 'allround',
+    title: '全面贏家',
+    difficulty: 'hard',
+    badge: '👑',
+    ruleText: '終局 Study ≥ 6、Mental ≥ 6、Exp ≥ 6 三項同時達標（困難 +20 分）',
+    bonusPoints: 20,
   },
 };
 
-export const LIFE_GOAL_POOL: LifeGoalId[] = ['wealth', 'pro', 'balance', 'dream', 'social'];
+export const EASY_GOALS: LifeGoalId[] = ['balance_easy', 'social_easy', 'steady_wealth'];
+export const HARD_GOALS: LifeGoalId[] = ['wealth', 'pro', 'dream', 'allround'];
 
 // ───────── JUPAS 熱門課程（名額有限，不設安慰獎） ─────────
 export interface JupasProgram {
@@ -186,6 +209,12 @@ export function jupasEligible(p: Player, prog: JupasProgram): boolean {
   if (prog.requireAll && !prog.requireAll.every((req) => el.includes(req))) return false;
   if (prog.requireOneOf && !prog.requireOneOf.some((req) => el.includes(req))) return false;
   return true;
+}
+
+/** 副學位（Asso / HD）最低入學門檻：5 科達第 2 級 (222A2) */
+export function subDegreeEligible(p: Player): boolean {
+  const s = p.dseResults ?? p.subjects;
+  return s.chi >= 2 && s.eng >= 2 && s.math >= 2 && s.e1 >= 2 && s.e2 >= 2;
 }
 
 // ───────── 20 張香港職業卡 ─────────

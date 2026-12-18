@@ -1,7 +1,7 @@
 import { BadgeId, Player } from './types';
 import { CAREER_CARDS, LIFE_GOALS } from './careers';
 
-// 終局計分：四項各 0–25 分 + 徽章每個 3 分 + 公開人生目標達標 +18 分
+// 終局計分：四項各 0–25 分（滿分基準 100 分）+ 徽章每個 3 分 + 人生目標（簡單 +10 / 困難 +20 分）
 export const WEALTH_DIVISOR = 5000; // 淨資產每 $5,000 = 1 分
 export const BADGE_POINTS = 3;
 
@@ -46,16 +46,20 @@ export function isGoalAchieved(p: Player): boolean {
   const net = netWorth(p);
   const career = p.careerId ? CAREER_CARDS.find((c) => c.id === p.careerId) : undefined;
   switch (p.lifeGoal) {
-    case 'wealth':
-      return net >= 38000;
-    case 'pro':
-      return p.badges.length >= 3 && Boolean(career?.proTag);
-    case 'balance':
-      return p.mental >= 7 && net >= 15000;
-    case 'dream':
-      return p.exp >= 7 || Boolean(career?.dreamTag);
-    case 'social':
+    case 'balance_easy':
+      return p.mental >= 6 && net >= 15000;
+    case 'social_easy':
       return p.badges.includes('volunteer') || Boolean(career?.socialTag);
+    case 'steady_wealth':
+      return net >= 28000;
+    case 'wealth':
+      return net >= 50000;
+    case 'pro':
+      return p.badges.length >= 3 && Boolean(career?.proTag) && p.study >= 6;
+    case 'dream':
+      return p.exp >= 7 && Boolean(career?.dreamTag);
+    case 'allround':
+      return p.study >= 6 && p.mental >= 6 && p.exp >= 6;
   }
 }
 
